@@ -51,6 +51,9 @@ jobs:
           } > feeds.conf.default.tmp
           mv feeds.conf.default.tmp feeds.conf.default
           ./scripts/feeds update -a
+          rm -rf feeds/packages/lang/golang
+          git clone --depth 1 -b 26.x https://github.com/sbwml/packages_lang_golang feeds/packages/lang/golang
+          ./scripts/feeds update -i
           ./scripts/feeds install -a
           ./scripts/feeds install -a -f -p passwall_packages
           ./scripts/feeds install -a -p passwall_luci
