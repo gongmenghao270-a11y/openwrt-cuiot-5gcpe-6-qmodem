@@ -1,0 +1,293 @@
+// SPDX-License-Identifier: GPL-2.0-or-later OR MIT
+
+#include "mt7621.dtsi"
+
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/input/input.h>
+
+/ {
+	compatible = "cuiot,5gcpe-6", "mediatek,mt7621-soc";
+	model = "CUIoT 5GCPE-6 (STX1090)";
+
+	aliases {
+		led-boot = &led_power;
+		led-failsafe = &led_power;
+		led-running = &led_power;
+		led-upgrade = &led_net;
+	};
+
+	chosen {
+		bootargs = "console=ttyS0,57600";
+	};
+
+	keys {
+		compatible = "gpio-keys";
+
+		reset {
+			label = "reset";
+			gpios = <&gpio 18 GPIO_ACTIVE_LOW>;
+			linux,code = <KEY_RESTART>;
+		};
+	};
+
+	leds {
+		compatible = "gpio-leds";
+
+		/* 电源灯候选：首次进系统后可在 p0_3(3)/p1_0(8)/p1_1(9)/p1_3(11) 中实测微调 */
+		led_power: power {
+			label = "green:power";
+			gpios = <&aw9523 8 GPIO_ACTIVE_LOW>;
+		};
+
+		led_wifi: wifi {
+			label = "green:wifi";
+			gpios = <&aw9523 10 GPIO_ACTIVE_LOW>; /* p1_2 */
+		};
+
+		led_net: net {
+			label = "green:net";
+			gpios = <&aw9523 12 GPIO_ACTIVE_LOW>; /* p1_4 (5G/4G) */
+		};
+
+		sig1 {
+			label = "red:signal";
+			gpios = <&aw9523 1 GPIO_ACTIVE_LOW>; /* p0_1 */
+		};
+
+		sig2 {
+			label = "yellow:signal";
+			gpios = <&aw9523 2 GPIO_ACTIVE_LOW>; /* p0_2 */
+		};
+
+		sig3 {
+			label = "green:signal";
+			gpios = <&aw9523 0 GPIO_ACTIVE_LOW>; /* p0_0 */
+		};
+	};
+};
+
+&i2c {
+	status = "okay";
+
+	aw9523: gpio-expander@5b {
+		compatible = "awinic,aw9523-pinctrl";
+		reg = <0x5b>;
+		gpio-controller;
+		#gpio-cells = <2>;
+
+		/* 保持 FM650 供电与复位释放状态（原厂正常态为 255 / 高电平） */
+		modem-pwr-hog {
+			gpio-hog;
+			gpios = <4 GPIO_ACTIVE_HIGH>; /* p0_4 */
+			output-high;
+			line-name = "modem-pwr";
+		};
+
+		modem-rst-hog {
+			gpio-hog;
+			gpios = <13 GPIO_ACTIVE_HIGH>; /* p1_5 */
+			output-high;
+			line-name = "modem-rst";
+		};
+
+		modem-aux-hog {
+			gpio-hog;
+			gpios = <7 GPIO_ACTIVE_HIGH>; /* p0_7 */
+			output-high;
+			line-name = "modem-aux";
+		};
+	};
+};
+
+&nand {
+	status = "okay";
+
+	partitions {
+		compatible = "fixed-partitions";
+		#address-cells = <1>;
+		#size-cells = <1>;
+
+		partition@0 {
+			label = "Bootloader";
+			reg = <0x0 0x80000>;
+			read-only;
+		};
+
+		partition@80000 {
+			label = "Config";
+			reg = <0x80000 0x80000>;
+			read-only;
+		};
+
+		factory: partition@100000 {
+			label = "Factory";
+			reg = <0x100000 0x100000>;
+			read-only;
+
+			nvmem-layout {
+				compatible = "fixed-layout";
+				#address-cells = <1>;
+				#size-cells = <1>;
+
+				eeprom_factory_0: eeprom@0 {
+					reg = <0x0 0x400>;
+				};
+
+				eeprom_factory_8000: eeprom@8000 {
+					reg = <0x8000 0x600>;
+				};
+
+				macaddr_factory_e000: macaddr@e000 {
+					reg = <0xe000 0x6>;
+				};
+
+				macaddr_factory_e006: macaddr@e006 {
+					reg = <0xe006 0x6>;
+				};
+			};
+		};
+
+		partition@200000 {
+			label = "inventory";
+			reg = <0x200000 0x100000>;
+			read-only;
+		};
+
+		partition@300000 {
+			label = "customer";
+			reg = <0x300000 0x100000>;
+			read-only;
+		};
+
+		partition@400000 {
+			label = "zone";
+			reg = <0x400000 0x100000>;
+		};
+
+		partition@500000 {
+			label = "reserved0";
+			reg = <0x500000 0x500000>;
+			read-only;
+		};
+
+		/* A 槽内核 (原厂 mtd8 / kernel0, 5 MiB) */
+		partition@a00000 {
+			label = "kernel";
+			reg = <0xa00000 0x500000>;
+		};
+
+		/* B 槽原厂内核 (mtd9 / kernel1, 只读保护) */
+		partition@f00000 {
+			label = "kernel1";
+			reg = <0xf00000 0x500000>;
+			read-only;
+		};
+
+		/* A 槽根文件系统 (原厂 mtd10 / ubi0, 36 MiB，命名为 ubi 供内核自动挂载) */
+		partition@1400000 {
+			label = "ubi";
+			reg = <0x1400000 0x2400000>;
+		};
+
+		/* B 槽原厂系统 (mtd11 / ubi1, 只读保护作为回滚保底) */
+		partition@3800000 {
+			label = "ubi1";
+			reg = <0x3800000 0x2400000>;
+			read-only;
+		};
+
+		partition@5c00000 {
+			label = "reserved1";
+			reg = <0x5c00000 0xa00000>;
+			read-only;
+		};
+
+		partition@6600000 {
+			label = "reserved2";
+			reg = <0x6600000 0xf00000>;
+			read-only;
+		};
+	};
+};
+
+&pcie {
+	status = "okay";
+};
+
+&pcie0 {
+	wifi@0,0 {
+		compatible = "mediatek,mt76";
+		reg = <0x0000 0 0 0 0>;
+		nvmem-cells = <&eeprom_factory_0>;
+		nvmem-cell-names = "eeprom";
+		ieee80211-freq-limit = <2400000 2500000>;
+	};
+};
+
+&pcie1 {
+	wifi@0,0 {
+		compatible = "mediatek,mt76";
+		reg = <0x0000 0 0 0 0>;
+		nvmem-cells = <&eeprom_factory_8000>;
+		nvmem-cell-names = "eeprom";
+		ieee80211-freq-limit = <5000000 6000000>;
+	};
+};
+
+&pcie2 {
+	status = "disabled";
+};
+
+&gmac0 {
+	nvmem-cells = <&macaddr_factory_e000>;
+	nvmem-cell-names = "mac-address";
+};
+
+&gmac1 {
+	status = "okay";
+	label = "wan";
+	phy-handle = <&ethphy4>;
+	nvmem-cells = <&macaddr_factory_e006>;
+	nvmem-cell-names = "mac-address";
+};
+
+&ethphy4 {
+	/delete-property/ interrupts;
+};
+
+&switch0 {
+	ports {
+		/* 首次进系统后插 LAN2 口确认具体是 port@0..3 哪一个，再禁用其余空口 */
+		port@0 {
+			status = "okay";
+			label = "lan1";
+		};
+
+		port@1 {
+			status = "okay";
+			label = "lan2";
+		};
+
+		port@2 {
+			status = "okay";
+			label = "lan3";
+		};
+
+		port@3 {
+			status = "okay";
+			label = "lan4";
+		};
+
+		port@4 {
+			status = "disabled";
+		};
+	};
+};
+
+&state_default {
+	gpio {
+		/* 保留 i2c 引脚给 AW9523B */
+		groups = "jtag", "uart2", "uart3", "wdt";
+		function = "gpio";
+	};
+};
