@@ -22,9 +22,7 @@ define Device/cuiot_5gcpe-6
   UBINIZE_OPTS := -E 5
   DEVICE_VENDOR := CUIoT
   DEVICE_MODEL := 5GCPE-6
-  DEVICE_PACKAGES := kmod-mt7603 kmod-mt7615e kmod-mt7663-firmware-ap kmod-usb3 \\
-\tkmod-usb-serial-option kmod-usb-net-cdc-ncm kmod-usb-net-cdc-mbim \\
-\tkmod-usb-net-qmi-wwan kmod-usb-net-cdc-ether kmod-usb-net-rndis
+  DEVICE_PACKAGES :=
   IMAGES += factory-kernel.bin factory-ubi.bin
   IMAGE/factory-kernel.bin := append-kernel
   IMAGE/factory-ubi.bin := append-ubi
