@@ -22,7 +22,7 @@ define Device/cuiot_5gcpe-6
   UBINIZE_OPTS := -E 5
   DEVICE_VENDOR := CUIoT
   DEVICE_MODEL := 5GCPE-6
-  DEVICE_PACKAGES := kmod-mt7603 kmod-mt7663e kmod-usb3 \\
+  DEVICE_PACKAGES := kmod-mt7603 kmod-mt7615e kmod-mt7663-firmware-ap kmod-usb3 \\
 \tkmod-usb-serial-option kmod-usb-net-cdc-ncm kmod-usb-net-cdc-mbim \\
 \tkmod-usb-net-qmi-wwan kmod-usb-net-cdc-ether kmod-usb-net-rndis
   IMAGES += factory-kernel.bin factory-ubi.bin
@@ -84,7 +84,7 @@ def patch_network(src_root: str) -> None:
             raise RuntimeError(f"Could not find board case anchor in {net_path}")
         snippet = (
             '\tcuiot,5gcpe-6)\n'
-            '\t\tucidef_set_interfaces_lan_wan "lan1 lan2 lan3 lan4" "wan"\n'
+            '\t\tucidef_set_interface_lan "lan1 lan2 lan3 lan4 wan"\n'
             '\t\t;;\n'
         )
         text = text[: m.end()] + snippet + text[m.end() :]

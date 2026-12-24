@@ -9,12 +9,14 @@
 	compatible = "cuiot,5gcpe-6", "mediatek,mt7621-soc";
 	model = "CUIoT 5GCPE-6 (STX1090)";
 
+	/* 最小化点亮阶段暂禁用 AW9523B 及其关联 LED，待首次进系统确认稳定后再恢复
 	aliases {
 		led-boot = &led_power;
 		led-failsafe = &led_power;
 		led-running = &led_power;
 		led-upgrade = &led_net;
 	};
+	*/
 
 	chosen {
 		bootargs = "console=ttyS0,57600";
@@ -30,10 +32,10 @@
 		};
 	};
 
+	/* 最小化点亮阶段暂禁用 AW9523B 驱动的 LED，避免 pinctrl-aw9523 软复位干扰早期启动
 	leds {
 		compatible = "gpio-leds";
 
-		/* 电源灯候选：首次进系统后可在 p0_3(3)/p1_0(8)/p1_1(9)/p1_3(11) 中实测微调 */
 		led_power: power {
 			label = "green:power";
 			gpios = <&aw9523 8 GPIO_ACTIVE_LOW>;
@@ -41,62 +43,35 @@
 
 		led_wifi: wifi {
 			label = "green:wifi";
-			gpios = <&aw9523 10 GPIO_ACTIVE_LOW>; /* p1_2 */
+			gpios = <&aw9523 10 GPIO_ACTIVE_LOW>;
 		};
 
 		led_net: net {
 			label = "green:net";
-			gpios = <&aw9523 12 GPIO_ACTIVE_LOW>; /* p1_4 (5G/4G) */
+			gpios = <&aw9523 12 GPIO_ACTIVE_LOW>;
 		};
 
 		sig1 {
 			label = "red:signal";
-			gpios = <&aw9523 1 GPIO_ACTIVE_LOW>; /* p0_1 */
+			gpios = <&aw9523 1 GPIO_ACTIVE_LOW>;
 		};
 
 		sig2 {
 			label = "yellow:signal";
-			gpios = <&aw9523 2 GPIO_ACTIVE_LOW>; /* p0_2 */
+			gpios = <&aw9523 2 GPIO_ACTIVE_LOW>;
 		};
 
 		sig3 {
 			label = "green:signal";
-			gpios = <&aw9523 0 GPIO_ACTIVE_LOW>; /* p0_0 */
+			gpios = <&aw9523 0 GPIO_ACTIVE_LOW>;
 		};
 	};
+	*/
 };
 
+/* 最小化点亮阶段暂不探测 AW9523B，进系统后用 i2c-tools 读取原厂态寄存器再精确启用 */
 &i2c {
-	status = "okay";
-
-	aw9523: gpio-expander@5b {
-		compatible = "awinic,aw9523-pinctrl";
-		reg = <0x5b>;
-		gpio-controller;
-		#gpio-cells = <2>;
-
-		/* 保持 FM650 供电与复位释放状态（原厂正常态为 255 / 高电平） */
-		modem-pwr-hog {
-			gpio-hog;
-			gpios = <4 GPIO_ACTIVE_HIGH>; /* p0_4 */
-			output-high;
-			line-name = "modem-pwr";
-		};
-
-		modem-rst-hog {
-			gpio-hog;
-			gpios = <13 GPIO_ACTIVE_HIGH>; /* p1_5 */
-			output-high;
-			line-name = "modem-rst";
-		};
-
-		modem-aux-hog {
-			gpio-hog;
-			gpios = <7 GPIO_ACTIVE_HIGH>; /* p0_7 */
-			output-high;
-			line-name = "modem-aux";
-		};
-	};
+	status = "disabled";
 };
 
 &nand {
