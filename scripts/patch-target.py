@@ -79,17 +79,15 @@ def patch_network(src_root: str) -> None:
     with open(net_path, "r", encoding="utf-8") as f:
         text = f.read()
     if "cuiot,5gcpe-6" not in text:
-        anchor = 'case "$board" in\n'
-        idx = text.find(anchor)
-        if idx == -1:
+        m = re.search(r'case\s+"?\$board"?\s+in\s*\n', text)
+        if not m:
             raise RuntimeError(f"Could not find board case anchor in {net_path}")
         snippet = (
             '\tcuiot,5gcpe-6)\n'
             '\t\tucidef_set_interfaces_lan_wan "lan1 lan2 lan3 lan4" "wan"\n'
             '\t\t;;\n'
         )
-        pos = idx + len(anchor)
-        text = text[:pos] + snippet + text[pos:]
+        text = text[: m.end()] + snippet + text[m.end() :]
         with open(net_path, "w", encoding="utf-8", newline="\n") as f:
             f.write(text)
         print(f"[OK] Patched {net_path}")
@@ -112,7 +110,9 @@ def patch_platform(src_root: str) -> None:
     with open(plat_path, "r", encoding="utf-8") as f:
         text = f.read()
     if "cuiot,5gcpe-6" not in text:
-        m = re.search(r"(\txiaomi,mi-router-3g\|\\?\n)", text)
+        m = re.search(r"(\tampedwireless,ally-00x19k\|\\\n)", text)
+        if not m:
+            m = re.search(r"(\txiaomi,mi-router-3g\|\\\n)", text)
         if not m:
             raise RuntimeError(f"Could not find nand_do_upgrade anchor in {plat_path}")
         text = text[: m.start()] + "\tcuiot,5gcpe-6|\\\n" + text[m.start() :]
