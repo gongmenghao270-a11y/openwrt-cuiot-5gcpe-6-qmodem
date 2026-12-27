@@ -36,8 +36,9 @@ jobs:
             subversion swig texinfo uglifyjs upx-ucl unzip vim wget xmlto xxd zlib1g-dev
 
       - name: Clone ImmortalWrt
+        env:
+          BRANCH: ${{ inputs.branch }}
         run: |
-          BRANCH="${{ github.event.inputs.branch || 'openwrt-24.10' }}"
           git clone --depth 1 -b "$BRANCH" https://github.com/immortalwrt/immortalwrt.git immortalwrt
 
       - name: Add QModem and PassWall feeds
@@ -47,7 +48,7 @@ jobs:
             echo 'src-git passwall_packages https://github.com/Openwrt-Passwall/openwrt-passwall-packages.git;main'
             echo 'src-git passwall_luci https://github.com/Openwrt-Passwall/openwrt-passwall.git;main'
             cat feeds.conf.default
-            echo 'src-git qmodem https://github.com/FUjr/QModem.git;main'
+            echo 'src-git qmodem https://github.com/FUjr/QModem.git^cf4185da37e4b4c55d91508b359baaccb0ed8a86'
           } > feeds.conf.default.tmp
           mv feeds.conf.default.tmp feeds.conf.default
           ./scripts/feeds update -a
@@ -68,6 +69,9 @@ jobs:
         run: |
           cp ../configs/cuiot_5gcpe-6.config .config
           make defconfig
+          git rev-parse HEAD
+          ./scripts/feeds list -s
+          python3 ../scripts/check-production.py config .config
           grep -E "cuiot_5gcpe-6|qmodem|passwall|watchcat|autoreboot|wol|ttyd" .config || true
 
       - name: Download packages
@@ -84,6 +88,7 @@ jobs:
       - name: Check output images and sizes
         working-directory: immortalwrt
         run: |
+          python3 ../scripts/check-production.py images bin/targets/ramips/mt7621
           ls -lh bin/targets/ramips/mt7621/*cuiot_5gcpe-6*
           sha256sum bin/targets/ramips/mt7621/*cuiot_5gcpe-6* > bin/targets/ramips/mt7621/sha256sums.txt
           cat bin/targets/ramips/mt7621/sha256sums.txt

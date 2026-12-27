@@ -9,14 +9,12 @@
 	compatible = "cuiot,5gcpe-6", "mediatek,mt7621-soc";
 	model = "CUIoT 5GCPE-6 (STX1090)";
 
-	/* 最小化点亮阶段暂禁用 AW9523B 及其关联 LED，待首次进系统确认稳定后再恢复
 	aliases {
 		led-boot = &led_power;
 		led-failsafe = &led_power;
 		led-running = &led_power;
 		led-upgrade = &led_net;
 	};
-	*/
 
 	chosen {
 		bootargs = "console=ttyS0,57600";
@@ -32,46 +30,67 @@
 		};
 	};
 
-	/* 最小化点亮阶段暂禁用 AW9523B 驱动的 LED，避免 pinctrl-aw9523 软复位干扰早期启动
 	leds {
 		compatible = "gpio-leds";
 
+		/* P0_3 is the current board candidate. Verify on a cold boot. */
 		led_power: power {
 			label = "green:power";
-			gpios = <&aw9523 8 GPIO_ACTIVE_LOW>;
+			gpios = <&aw9523 3 GPIO_ACTIVE_LOW>;
 		};
 
 		led_wifi: wifi {
 			label = "green:wifi";
-			gpios = <&aw9523 10 GPIO_ACTIVE_LOW>;
+			gpios = <&aw9523 10 GPIO_ACTIVE_LOW>; /* p1_2 */
 		};
 
 		led_net: net {
 			label = "green:net";
-			gpios = <&aw9523 12 GPIO_ACTIVE_LOW>;
+			gpios = <&aw9523 12 GPIO_ACTIVE_LOW>; /* p1_4 (5G/4G) */
 		};
 
 		sig1 {
 			label = "red:signal";
-			gpios = <&aw9523 1 GPIO_ACTIVE_LOW>;
+			gpios = <&aw9523 1 GPIO_ACTIVE_LOW>; /* p0_1 */
 		};
 
 		sig2 {
 			label = "yellow:signal";
-			gpios = <&aw9523 2 GPIO_ACTIVE_LOW>;
+			gpios = <&aw9523 2 GPIO_ACTIVE_LOW>; /* p0_2 */
 		};
 
 		sig3 {
 			label = "green:signal";
-			gpios = <&aw9523 0 GPIO_ACTIVE_LOW>;
+			gpios = <&aw9523 0 GPIO_ACTIVE_LOW>; /* p0_0 */
 		};
 	};
-	*/
+	/* Only this consumer owns the modem pins. No competing GPIO hogs. */
+	fm650 {
+		compatible = "cuiot,stx1090-fm650";
+		pinctrl-names = "default";
+		pinctrl-0 = <&modem_pins>;
+		p1-5-gpios = <&aw9523 13 GPIO_ACTIVE_HIGH>;
+		p1-6-gpios = <&aw9523 14 GPIO_ACTIVE_HIGH>;
+		p0-7-gpios = <&aw9523 7 GPIO_ACTIVE_HIGH>;
+		p0-4-gpios = <&aw9523 4 GPIO_ACTIVE_HIGH>;
+	};
 };
 
-/* 最小化点亮阶段暂不探测 AW9523B，进系统后用 i2c-tools 读取原厂态寄存器再精确启用 */
 &i2c {
-	status = "disabled";
+	status = "okay";
+	aw9523: gpio-expander@5b {
+		compatible = "awinic,aw9523-pinctrl";
+		reg = <0x5b>;
+		gpio-controller;
+		#gpio-cells = <2>;
+		gpio-ranges = <&aw9523 0 0 16>;
+
+		modem_pins: modem-pins {
+			pins = "gpio4", "gpio7";
+			function = "gpio";
+			drive-push-pull;
+		};
+	};
 };
 
 &nand {
@@ -109,7 +128,7 @@
 				};
 
 				eeprom_factory_8000: eeprom@8000 {
-					reg = <0x8000 0x600>;
+					reg = <0x8000 0x4da8>;
 				};
 
 				macaddr_factory_e000: macaddr@e000 {
@@ -209,9 +228,7 @@
 	};
 };
 
-&pcie2 {
-	status = "disabled";
-};
+/* Leave PCIe2 available for the MT7621 driver to gate an empty slot. */
 
 &gmac0 {
 	nvmem-cells = <&macaddr_factory_e000>;

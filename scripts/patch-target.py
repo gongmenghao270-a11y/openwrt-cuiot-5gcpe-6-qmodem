@@ -5,15 +5,17 @@ Usage: python3 scripts/patch-target.py /path/to/immortalwrt
 """
 
 import glob
+import json
 import os
 import re
 import shutil
 import sys
+from pathlib import Path
 
 DEVICE_MK = """
 define Device/cuiot_5gcpe-6
   $(Device/dsa-migration)
-  $(Device/uimage-lzma-loader)
+  KERNEL := $(KERNEL_DTB) | uImage lzma
   BLOCKSIZE := 128k
   PAGESIZE := 2048
   SUBPAGESIZE := 2048
@@ -22,7 +24,7 @@ define Device/cuiot_5gcpe-6
   UBINIZE_OPTS := -E 5
   DEVICE_VENDOR := CUIoT
   DEVICE_MODEL := 5GCPE-6
-  DEVICE_PACKAGES :=
+  DEVICE_PACKAGES := kmod-mt7603 kmod-mt7615e kmod-mt7663-firmware-ap kmod-usb3 kmod-usb-serial-option kmod-usb-net-cdc-ncm
   IMAGES += factory-kernel.bin factory-ubi.bin
   IMAGE/factory-kernel.bin := append-kernel
   IMAGE/factory-ubi.bin := append-ubi
@@ -53,13 +55,15 @@ def patch_mk(src_root: str) -> None:
     mk_path = os.path.join(src_root, "target", "linux", "ramips", "image", "mt7621.mk")
     with open(mk_path, "r", encoding="utf-8") as f:
         text = f.read()
-    if "define Device/cuiot_5gcpe-6" not in text:
-        text = text.rstrip() + "\n" + DEVICE_MK
-        with open(mk_path, "w", encoding="utf-8", newline="\n") as f:
-            f.write(text)
-        print(f"[OK] Added Device/cuiot_5gcpe-6 to {mk_path}")
+    if "define Device/cuiot_5gcpe-6" in text:
+        beginning = text.index("define Device/cuiot_5gcpe-6")
+        end = text.index("TARGET_DEVICES += cuiot_5gcpe-6", beginning) + len("TARGET_DEVICES += cuiot_5gcpe-6")
+        text = text[:beginning] + DEVICE_MK.strip() + text[end:]
     else:
-        print(f"[SKIP] Device/cuiot_5gcpe-6 already in {mk_path}")
+        text = text.rstrip() + "\n\n" + DEVICE_MK.lstrip()
+    with open(mk_path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(text)
+    print(f"[OK] STX1090 device definition in {mk_path}")
 
 
 def patch_network(src_root: str) -> None:
@@ -107,18 +111,18 @@ def patch_platform(src_root: str) -> None:
     )
     with open(plat_path, "r", encoding="utf-8") as f:
         text = f.read()
-    if "cuiot,5gcpe-6" not in text:
-        m = re.search(r"(\tampedwireless,ally-00x19k\|\\\n)", text)
-        if not m:
-            m = re.search(r"(\txiaomi,mi-router-3g\|\\\n)", text)
-        if not m:
-            raise RuntimeError(f"Could not find nand_do_upgrade anchor in {plat_path}")
-        text = text[: m.start()] + "\tcuiot,5gcpe-6|\\\n" + text[m.start() :]
-        with open(plat_path, "w", encoding="utf-8", newline="\n") as f:
-            f.write(text)
-        print(f"[OK] Patched {plat_path}")
-    else:
-        print(f"[SKIP] cuiot,5gcpe-6 already in {plat_path}")
+    # The first ally-00x19k match writes an unrelated vendor boot variable.
+    # Only join the generic NAND case. Remove our old misplaced case on reruns.
+    line = "\tcuiot,5gcpe-6|" + chr(92) + "\n"
+    text = text.replace(line, "")
+    anchor = "\txiaomi,mi-router-3g|" + chr(92) + "\n"
+    if text.count(anchor) != 1:
+        raise RuntimeError("Expected exactly one generic NAND anchor")
+    branch = text.split(anchor, 1)[1].split(";;", 1)[0]
+    if 'nand_do_upgrade "$1"' not in branch or "fw_setenv" in branch:
+        raise RuntimeError("Unexpected upgrade handler")
+    with open(plat_path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(text.replace(anchor, line + anchor))
 
 
 def patch_kernel_config(src_root: str) -> None:
@@ -153,11 +157,49 @@ def patch_kernel_config(src_root: str) -> None:
         print(f"[OK] Enabled I2C & AW9523 in {cfg}")
 
 
+def install_board_files(repo_root, src_root):
+    rel = Path("target/linux/ramips")
+    target = Path(src_root) / rel
+    if not (target / "patches-6.6").is_dir() or not (target / "mt7621/config-6.6").is_file():
+        raise RuntimeError("STX1090 patches require the 24.10 Linux 6.6 target")
+    for name in ("patches-6.6/806-stx1090-aw9523-fm650.patch",
+                 "files/drivers/pinctrl/stx1090-fm650.c"):
+        dest = target / name
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(Path(repo_root) / "files" / rel / name, dest)
+
+
+def patch_qmodem(src_root):
+    # The carrier module reports its OEM name rather than FM650-CN.
+    folder = Path(src_root) / "feeds/qmodem/application/qmodem/files/usr/share/qmodem"
+    support = folder / "modem_support.json"
+    rules = folder / "modem_port_rule.json"
+    models = json.loads(support.read_text(encoding="utf8"))
+    ports = json.loads(rules.read_text(encoding="utf8"))
+    usb = models["modem_support"]["usb"]
+    fm = usb["fm650-cn"]
+    if (fm["platform"], fm["manufacturer"], fm["pdp_index"]) != ("unisoc", "fibocom", "1") or "ncm" not in fm["modes"]:
+        raise RuntimeError("Review changed QModem FM650 profile")
+    # Limit this alias to the mode tested on STX1090. Keep the upstream profile.
+    alias = dict(fm, modes=["ncm"], id="2cb7:0a05")
+    usb["cuiot-5gmz-6m"] = alias
+    # The native option driver already exposes 1.2 as the first AT port.
+    # include filters serial probes only, not the NCM control/data endpoints.
+    ports["modem_port_rule"]["usb"]["2cb7:0a05"] = {
+        "name": "cuiot-5gmz-6m", "mode": "ncm", "option_driver": 0, "include": ["1.2"]
+    }
+    for p, data in ((support, models), (rules, ports)):
+        p.write_text(json.dumps(data, ensure_ascii=False, indent=4) + "\n", encoding="utf8")
+    print("[OK] STX1090 QModem AT profile and port rule")
+
+
 def main() -> None:
     if len(sys.argv) != 2:
         sys.exit("Usage: python3 scripts/patch-target.py <immortalwrt_src_dir>")
     repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     src_root = os.path.abspath(sys.argv[1])
+    install_board_files(repo_root, src_root)
+    patch_qmodem(src_root)
     patch_dts(repo_root, src_root)
     patch_mk(src_root)
     patch_network(src_root)

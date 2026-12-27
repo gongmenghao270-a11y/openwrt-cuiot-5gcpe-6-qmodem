@@ -1,0 +1,57 @@
+--- a/drivers/pinctrl/pinctrl-aw9523.c
++++ b/drivers/pinctrl/pinctrl-aw9523.c
+@@ -14,6 +14,7 @@
+ #include <linux/irq.h>
+ #include <linux/module.h>
+ #include <linux/mutex.h>
++#include <linux/of.h>
+ #include <linux/property.h>
+ #include <linux/regmap.h>
+ #include <linux/regulator/consumer.h>
+@@ -717,6 +718,9 @@
+ 	if (ret == 0)
+ 		goto done;
+ 
++	if (!awi->reset_gpio)
++		return ret;
++
+ 	dev_dbg(awi->dev, "Cannot execute soft reset: trying hard reset\n");
+ 	ret = gpiod_direction_output(awi->reset_gpio, 0);
+ 	if (ret)
+@@ -784,7 +788,8 @@
+ 	gc->set_config = gpiochip_generic_config;
+ 	gc->parent = dev;
+ 	gc->owner = THIS_MODULE;
+-	gc->can_sleep = false;
++	/* GPIO callbacks take a mutex and perform I2C transfers. */
++	gc->can_sleep = true;
+ 
+ 	return 0;
+ }
+@@ -963,10 +968,14 @@
+ 	i2c_set_clientdata(client, awi);
+ 
+ 	awi->dev = dev;
+-	awi->reset_gpio = devm_gpiod_get(dev, "reset", GPIOD_OUT_HIGH);
++	if (of_machine_is_compatible("cuiot,5gcpe-6"))
++		awi->reset_gpio = devm_gpiod_get_optional(dev, "reset", GPIOD_OUT_HIGH);
++	else
++		awi->reset_gpio = devm_gpiod_get(dev, "reset", GPIOD_OUT_HIGH);
+ 	if (IS_ERR(awi->reset_gpio))
+ 		return PTR_ERR(awi->reset_gpio);
+-	gpiod_set_consumer_name(awi->reset_gpio, "aw9523 reset");
++	if (awi->reset_gpio)
++		gpiod_set_consumer_name(awi->reset_gpio, "aw9523 reset");
+ 
+ 	awi->regmap = devm_regmap_init_i2c(client, &aw9523_regmap);
+ 	if (IS_ERR(awi->regmap))
+--- a/drivers/pinctrl/Makefile
++++ b/drivers/pinctrl/Makefile
+@@ -16,6 +16,7 @@
+ obj-$(CONFIG_PINCTRL_AT91)	+= pinctrl-at91.o
+ obj-$(CONFIG_PINCTRL_AT91PIO4)	+= pinctrl-at91-pio4.o
+ obj-$(CONFIG_PINCTRL_AW9523)	+= pinctrl-aw9523.o
++obj-$(CONFIG_PINCTRL_AW9523)	+= stx1090-fm650.o
+ obj-$(CONFIG_PINCTRL_AXP209)	+= pinctrl-axp209.o
+ obj-$(CONFIG_PINCTRL_BM1880)	+= pinctrl-bm1880.o
+ obj-$(CONFIG_PINCTRL_CY8C95X0)	+= pinctrl-cy8c95x0.o
