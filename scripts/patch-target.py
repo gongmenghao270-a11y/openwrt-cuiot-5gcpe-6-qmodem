@@ -97,6 +97,39 @@ def patch_network(src_root: str) -> None:
         print(f"[SKIP] cuiot,5gcpe-6 already in {net_path}")
 
 
+def patch_leds(src_root: str) -> None:
+    leds_path = os.path.join(
+        src_root,
+        "target",
+        "linux",
+        "ramips",
+        "mt7621",
+        "base-files",
+        "etc",
+        "board.d",
+        "01_leds",
+    )
+    with open(leds_path, "r", encoding="utf-8") as f:
+        text = f.read()
+    if "cuiot,5gcpe-6)" not in text:
+        m = re.search(r'case\s+"?\$board"?\s+in\s*\n', text)
+        if not m:
+            raise RuntimeError(f"Could not find board case anchor in {leds_path}")
+        snippet = (
+            'cuiot,5gcpe-6)\n'
+            '\tucidef_set_led_netdev "wifi" "WiFi" "green:wifi" "phy0-ap0" "link tx rx"\n'
+            '\tucidef_set_led_netdev "net" "5G/4G Net" "green:net" "usb0" "link tx rx"\n'
+            '\tucidef_set_led_netdev "signal" "Signal" "green:signal" "usb0" "link"\n'
+            '\t;;\n'
+        )
+        text = text[: m.end()] + snippet + text[m.end() :]
+        with open(leds_path, "w", encoding="utf-8", newline="\n") as f:
+            f.write(text)
+        print(f"[OK] Patched {leds_path}")
+    else:
+        print(f"[SKIP] cuiot,5gcpe-6 already in {leds_path}")
+
+
 def patch_platform(src_root: str) -> None:
     plat_path = os.path.join(
         src_root,
@@ -190,7 +223,59 @@ def patch_qmodem(src_root):
     }
     for p, data in ((support, models), (rules, ports)):
         p.write_text(json.dumps(data, ensure_ascii=False, indent=4) + "\n", encoding="utf8")
-    print("[OK] STX1090 QModem AT profile and port rule")
+
+    # Infer NR band from ARFCN when FM650 neighbor cell lines omit band_num.
+    fibocom = folder / "vendor/fibocom.sh"
+    if fibocom.is_file():
+        ftext = fibocom.read_text(encoding="utf8")
+        if "fibocom_nr_arfcn_to_band" not in ftext:
+            helper = (
+                "fibocom_nr_arfcn_to_band()\n"
+                "{\n"
+                '    local a="$1"\n'
+                '    fibocom_is_uint "$a" || return\n'
+                '    if [ "$a" -ge 620000 ] && [ "$a" -le 653333 ]; then echo "78"\n'
+                '    elif [ "$a" -ge 653334 ] && [ "$a" -le 680000 ]; then echo "77"\n'
+                '    elif [ "$a" -ge 499200 ] && [ "$a" -le 537999 ]; then echo "41"\n'
+                '    elif [ "$a" -ge 693334 ] && [ "$a" -le 733333 ]; then echo "79"\n'
+                '    elif [ "$a" -ge 422000 ] && [ "$a" -le 434000 ]; then echo "1"\n'
+                '    elif [ "$a" -ge 361000 ] && [ "$a" -le 376000 ]; then echo "3"\n'
+                '    elif [ "$a" -ge 151600 ] && [ "$a" -le 160600 ]; then echo "28"\n'
+                '    elif [ "$a" -ge 173800 ] && [ "$a" -le 178800 ]; then echo "5"\n'
+                '    elif [ "$a" -ge 185000 ] && [ "$a" -le 192000 ]; then echo "8"\n'
+                "    fi\n"
+                "}\n\n"
+            )
+            anchor_fn = "get_neighborcell()\n"
+            anchor_band = '                band=$(get_band "NR" "$band_num")\n'
+            if anchor_fn not in ftext or anchor_band not in ftext:
+                raise RuntimeError(f"Unexpected get_neighborcell format in {fibocom}")
+            ftext = ftext.replace(anchor_fn, helper + anchor_fn, 1)
+            ftext = ftext.replace(
+                anchor_band,
+                anchor_band + '                [ -z "$band" ] && band=$(fibocom_nr_arfcn_to_band "$arfcn")\n',
+                1,
+            )
+            fibocom.write_text(ftext, encoding="utf8", newline="\n")
+
+    # Auto-select 30KHZ SCS for TDD NR bands (41/77/78/79) on Copy.
+    htm = Path(src_root) / "feeds/qmodem/luci/luci-app-qmodem/luasrc/view/qmodem/modem_debug.htm"
+    if htm.is_file():
+        htext = htm.read_text(encoding="utf8")
+        if "replace(/^n/i" not in htext:
+            anchor_copy = "\t\t\t\tthis.rat_input.selectedIndex = rat;\n"
+            if anchor_copy not in htext:
+                raise RuntimeError(f"Unexpected create_copy_btn_td format in {htm}")
+            scs_js = (
+                "\t\t\t\tif (rat == 1) {\n"
+                '\t\t\t\t\tvar b = String(cell_info.band || "").replace(/^n/i, "");\n'
+                '\t\t\t\t\tthis.scs_input.selectedIndex = (b == "41" || b == "77" || b == "78" || b == "79") ? 1 : 0;\n'
+                "\t\t\t\t}\n"
+            )
+            htext = htext.replace(anchor_copy, anchor_copy + scs_js, 1)
+            htm.write_text(htext, encoding="utf8", newline="\n")
+
+    print("[OK] STX1090 QModem AT profile, neighbor cell band/SCS, and port rule")
 
 
 def main() -> None:
@@ -203,6 +288,7 @@ def main() -> None:
     patch_dts(repo_root, src_root)
     patch_mk(src_root)
     patch_network(src_root)
+    patch_leds(src_root)
     patch_platform(src_root)
     patch_kernel_config(src_root)
 
