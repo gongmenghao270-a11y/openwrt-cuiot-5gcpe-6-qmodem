@@ -45,7 +45,8 @@ while true; do
         at_port="$(uci -q show qmodem 2>/dev/null | sed -n "s/^qmodem\.[^.]*\.at_port='\([^']*\)'$/\1/p" | head -n 1)"
         [ -n "$at_port" ] || at_port="/dev/ttyUSB0"
         if [ -c "$at_port" ]; then
-            out="$(tom_modem -d "$at_port" -o a -c "AT+GTCCINFO?" 2>/dev/null | tr -d '\r')"
+            out="$(tom_modem -u -d "$at_port" -o a -c "AT+GTCCINFO?" 2>/dev/null | tr -d '\r')"
+            [ -n "$out" ] || out="$(tom_modem -d "$at_port" -o a -c "AT+GTCCINFO?" 2>/dev/null | tr -d '\r')"
             nr_line="$(echo "$out" | grep '^1,9,' | head -n 1)"
             lte_line="$(echo "$out" | grep '^1,4,' | head -n 1)"
             rsrp_dbm=""
