@@ -97,7 +97,7 @@ def patch_network(src_root: str) -> None:
         print(f"[SKIP] cuiot,5gcpe-6 already in {net_path}")
 
 
-def patch_leds(src_root: str) -> None:
+def patch_leds(repo_root: str, src_root: str) -> None:
     leds_path = os.path.join(
         src_root,
         "target",
@@ -111,23 +111,32 @@ def patch_leds(src_root: str) -> None:
     )
     with open(leds_path, "r", encoding="utf-8") as f:
         text = f.read()
-    if "cuiot,5gcpe-6)" not in text:
+    snippet = (
+        'cuiot,5gcpe-6)\n'
+        '\tucidef_set_led_netdev "wifi" "WiFi" "green:wifi" "phy0-ap0" "link"\n'
+        '\tucidef_set_led_netdev "net" "5G/4G Net" "green:net" "usb0" "link"\n'
+        '\t;;\n'
+    )
+    if "cuiot,5gcpe-6)" in text:
+        text = re.sub(r'cuiot,5gcpe-6\)\n(?:.*?\n)*?\t;;\n', snippet, text, count=1)
+    else:
         m = re.search(r'case\s+"?\$board"?\s+in\s*\n', text)
         if not m:
             raise RuntimeError(f"Could not find board case anchor in {leds_path}")
-        snippet = (
-            'cuiot,5gcpe-6)\n'
-            '\tucidef_set_led_netdev "wifi" "WiFi" "green:wifi" "phy0-ap0" "link tx rx"\n'
-            '\tucidef_set_led_netdev "net" "5G/4G Net" "green:net" "usb0" "link tx rx"\n'
-            '\tucidef_set_led_netdev "signal" "Signal" "green:signal" "usb0" "link"\n'
-            '\t;;\n'
-        )
         text = text[: m.end()] + snippet + text[m.end() :]
-        with open(leds_path, "w", encoding="utf-8", newline="\n") as f:
-            f.write(text)
-        print(f"[OK] Patched {leds_path}")
-    else:
-        print(f"[SKIP] cuiot,5gcpe-6 already in {leds_path}")
+    with open(leds_path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(text)
+    print(f"[OK] Patched {leds_path}")
+
+    for rel_file in (
+        "target/linux/ramips/mt7621/base-files/usr/bin/stx1090-signal-led.sh",
+        "target/linux/ramips/mt7621/base-files/etc/init.d/stx1090-signal-led",
+    ):
+        src_f = Path(repo_root) / "files" / rel_file
+        dst_f = Path(src_root) / rel_file
+        dst_f.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(src_f, dst_f)
+        os.chmod(dst_f, 0o755)
 
 
 def patch_platform(src_root: str) -> None:
@@ -256,7 +265,26 @@ def patch_qmodem(src_root):
                 anchor_band + '                [ -z "$band" ] && band=$(fibocom_nr_arfcn_to_band "$arfcn")\n',
                 1,
             )
-            fibocom.write_text(ftext, encoding="utf8", newline="\n")
+        # FM650 (unisoc) AT+GTCELLLOCK accepts 5 parameters without SCS/band.
+        if 'platform" = "unisoc"' not in ftext:
+            old_lock = (
+                '            nr_band=$(fibocom_normalize_nr_band "$band")\n'
+                '            [ -z "$scs" ] && scs="1"\n'
+                '            lockpci_nr="AT+GTCELLLOCK=1,1,0,$arfcn,$pci,$scs,$nr_band"\n'
+            )
+            new_lock = (
+                '            if [ "$platform" = "unisoc" ]; then\n'
+                '                lockpci_nr="AT+GTCELLLOCK=1,1,0,$arfcn,$pci"\n'
+                '            else\n'
+                '                nr_band=$(fibocom_normalize_nr_band "$band")\n'
+                '                [ -z "$scs" ] && scs="1"\n'
+                '                lockpci_nr="AT+GTCELLLOCK=1,1,0,$arfcn,$pci,$scs,$nr_band"\n'
+                '            fi\n'
+            )
+            if old_lock not in ftext:
+                raise RuntimeError(f"Unexpected lockcell_all format in {fibocom}")
+            ftext = ftext.replace(old_lock, new_lock, 1)
+        fibocom.write_text(ftext, encoding="utf8", newline="\n")
 
     # Auto-select 30KHZ SCS for TDD NR bands (41/77/78/79) on Copy.
     htm = Path(src_root) / "feeds/qmodem/luci/luci-app-qmodem/luasrc/view/qmodem/modem_debug.htm"
@@ -300,7 +328,7 @@ def main() -> None:
     patch_dts(repo_root, src_root)
     patch_mk(src_root)
     patch_network(src_root)
-    patch_leds(src_root)
+    patch_leds(repo_root, src_root)
     patch_platform(src_root)
     patch_kernel_config(src_root)
 
