@@ -33,7 +33,7 @@
 	leds {
 		compatible = "gpio-leds";
 
-		/* P0_3 is the current board candidate. Verify on a cold boot. */
+		/* P0_3 power LED verified on STX1090 hardware. */
 		led_power: power {
 			label = "green:power";
 			gpios = <&aw9523 3 GPIO_ACTIVE_LOW>;

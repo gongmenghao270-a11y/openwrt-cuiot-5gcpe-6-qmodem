@@ -6,8 +6,8 @@ import zlib
 from pathlib import Path
 
 PACKAGES = {
-    "luci-app-qmodem", "qmodem", "luci-app-passwall", "kmod-usb-net-cdc-ncm",
-    "kmod-usb-serial-option", "kmod-mt7603", "kmod-mt7615e",
+    "luci-app-qmodem", "luci-app-qmodem-sms", "qmodem", "luci-app-passwall",
+    "kmod-usb-net-cdc-ncm", "kmod-usb-serial-option", "kmod-mt7603", "kmod-mt7615e",
     "kmod-mt7663-firmware-ap", "dropbear", "ubi-utils",
 }
 

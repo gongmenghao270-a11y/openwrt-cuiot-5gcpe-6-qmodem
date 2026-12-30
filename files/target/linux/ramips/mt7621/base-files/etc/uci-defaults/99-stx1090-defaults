@@ -1,0 +1,49 @@
+#!/bin/sh
+
+. /lib/functions/system.sh
+
+[ "$(board_name)" = "cuiot,5gcpe-6" ] || exit 0
+
+# Ensure wireless config is generated before customizing dual-band defaults.
+[ -s /etc/config/wireless ] || /sbin/wifi config >/dev/null 2>&1
+
+configure_radio() {
+    local section="$1"
+    local band
+    band="$(uci -q get "wireless.${section}.band")"
+    case "$band" in
+        2g)
+            uci -q set "wireless.${section}.country=CN"
+            uci -q set "wireless.${section}.channel=auto"
+            uci -q set "wireless.${section}.htmode=HT20"
+            uci -q set "wireless.${section}.disabled=0"
+            if uci -q get "wireless.default_${section}" >/dev/null; then
+                uci -q set "wireless.default_${section}.ssid=ImmortalWrt-2.4G"
+                uci -q set "wireless.default_${section}.disabled=0"
+            fi
+            ;;
+        5g)
+            uci -q set "wireless.${section}.country=CN"
+            uci -q set "wireless.${section}.channel=149"
+            uci -q set "wireless.${section}.htmode=VHT80"
+            uci -q set "wireless.${section}.disabled=0"
+            if uci -q get "wireless.default_${section}" >/dev/null; then
+                uci -q set "wireless.default_${section}.ssid=ImmortalWrt-5G"
+                uci -q set "wireless.default_${section}.disabled=0"
+            fi
+            ;;
+    esac
+}
+
+for r in $(uci -q show wireless | sed -n "s/^wireless\.\([^.=]*\)=wifi-device$/\1/p"); do
+    configure_radio "$r"
+done
+uci -q commit wireless
+
+# Enable native IPv6 relay on LAN for cellular /64 prefixes.
+uci -q set dhcp.lan.ra='relay'
+uci -q set dhcp.lan.dhcpv6='relay'
+uci -q set dhcp.lan.ndp='relay'
+uci -q commit dhcp
+
+exit 0

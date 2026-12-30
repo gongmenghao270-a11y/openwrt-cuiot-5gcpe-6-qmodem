@@ -113,7 +113,6 @@ def patch_leds(repo_root: str, src_root: str) -> None:
         text = f.read()
     snippet = (
         'cuiot,5gcpe-6)\n'
-        '\tucidef_set_led_netdev "wifi" "WiFi" "green:wifi" "phy0-ap0" "link"\n'
         '\tucidef_set_led_netdev "net" "5G/4G Net" "green:net" "usb0" "link"\n'
         '\t;;\n'
     )
@@ -131,6 +130,7 @@ def patch_leds(repo_root: str, src_root: str) -> None:
     for rel_file in (
         "target/linux/ramips/mt7621/base-files/usr/bin/stx1090-signal-led.sh",
         "target/linux/ramips/mt7621/base-files/etc/init.d/stx1090-signal-led",
+        "target/linux/ramips/mt7621/base-files/etc/uci-defaults/99-stx1090-defaults",
     ):
         src_f = Path(repo_root) / "files" / rel_file
         dst_f = Path(src_root) / rel_file
@@ -210,6 +210,14 @@ def install_board_files(repo_root, src_root):
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(Path(repo_root) / "files" / rel / name, dest)
 
+    mt76_dir = Path(src_root) / "package/kernel/mt76"
+    if mt76_dir.is_dir():
+        mt76_patch = Path("package/kernel/mt76/patches/500-mt7615-disable-vht160-on-mt7663.patch")
+        dest = Path(src_root) / mt76_patch
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(Path(repo_root) / "files" / mt76_patch, dest)
+        print(f"[OK] Installed {mt76_patch}")
+
 
 def patch_qmodem(src_root):
     # The carrier module reports its OEM name rather than FM650-CN.
@@ -233,7 +241,49 @@ def patch_qmodem(src_root):
     for p, data in ((support, models), (rules, ports)):
         p.write_text(json.dumps(data, ensure_ascii=False, indent=4) + "\n", encoding="utf8")
 
-    # Infer NR band from ARFCN when FM650 neighbor cell lines omit band_num.
+    # Disable PCIe modem probing on STX1090 so Wi-Fi PCIe cards are not scanned.
+    board_qmodem = Path(src_root) / "feeds/qmodem/application/qmodem/files/etc/board.d/03_qmodem"
+    if board_qmodem.is_file():
+        btext = board_qmodem.read_text(encoding="utf8")
+        if "cuiot,5gcpe-6)" not in btext:
+            anchor_case = 'case "$board" in\n'
+            if anchor_case not in btext:
+                raise RuntimeError(f"Unexpected case header in {board_qmodem}")
+            b_snip = (
+                "cuiot,5gcpe-6)\n"
+                "\tucidef_set_qmodem_main enable_pcie_scan 0 try_preset_pcie 0\n"
+                "\t;;\n"
+            )
+            board_qmodem.write_text(
+                btext.replace(anchor_case, anchor_case + b_snip, 1),
+                encoding="utf8",
+                newline="\n",
+            )
+
+    # Default STX1090 cellular IPv6 to native RA/DHCPv6/NDP relay (ra_master=1) across redials.
+    dial_sh = folder / "modem_dial.sh"
+    if dial_sh.is_file():
+        dtext = dial_sh.read_text(encoding="utf8")
+        if "cuiot,5gcpe-6" not in dtext:
+            anchor_ra = "    config_get ra_master $modem_config ra_master\n    config_get extend_prefix $modem_config extend_prefix\n"
+            relay_default = (
+                '    if [ -z "$ra_master" ] && [ -f /tmp/sysinfo/board_name ] && [ "$(cat /tmp/sysinfo/board_name)" = "cuiot,5gcpe-6" ]; then\n'
+                "        ra_master=1\n"
+                "        extend_prefix=0\n"
+                "    fi\n"
+            )
+            anchor_dhcp6 = "            uci set dhcp.${interface6_name}.ndp='relay'\n"
+            if anchor_ra not in dtext or anchor_dhcp6 not in dtext:
+                raise RuntimeError(f"Unexpected ra_master section in {dial_sh}")
+            dtext = dtext.replace(anchor_ra, anchor_ra + relay_default, 1)
+            dtext = dtext.replace(
+                anchor_dhcp6,
+                anchor_dhcp6 + "            uci set dhcp.${interface6_name}.dhcpv6='relay'\n",
+                1,
+            )
+            dial_sh.write_text(dtext, encoding="utf8", newline="\n")
+
+    # Infer NR band from ARFCN and use stock comd =0 -> =2 5-param cell lock on unisoc FM650.
     fibocom = folder / "vendor/fibocom.sh"
     if fibocom.is_file():
         ftext = fibocom.read_text(encoding="utf8")
@@ -265,25 +315,50 @@ def patch_qmodem(src_root):
                 anchor_band + '                [ -z "$band" ] && band=$(fibocom_nr_arfcn_to_band "$arfcn")\n',
                 1,
             )
-        # FM650 (unisoc) AT+GTCELLLOCK accepts 5 parameters without SCS/band.
-        if 'platform" = "unisoc"' not in ftext:
-            old_lock = (
+        old_status = '        if [ "$lockcell_status" = "1" ]; then\n'
+        new_status = '        if [ "$lockcell_status" = "1" ] || [ "$lockcell_status" = "2" ]; then\n'
+        if new_status not in ftext:
+            if old_status not in ftext:
+                raise RuntimeError(f"Unexpected lockcell_status check in {fibocom}")
+            ftext = ftext.replace(old_status, new_status, 1)
+        if "AT+GTCELLLOCK=2,1,0,$arfcn,$pci" not in ftext:
+            old_block = (
+                '        if [ -z "$pci" ] && [ -n "$arfcn" ]; then\n'
+                '            lockpci_nr="AT+GTCELLLOCK=1,1,1,$arfcn"\n'
+                '            lockpci_lte="AT+GTCELLLOCK=1,0,1,$arfcn"\n'
+                '            \n'
+                '        elif [ -n "$pci" ] && [ -n "$arfcn" ]; then\n'
                 '            nr_band=$(fibocom_normalize_nr_band "$band")\n'
                 '            [ -z "$scs" ] && scs="1"\n'
                 '            lockpci_nr="AT+GTCELLLOCK=1,1,0,$arfcn,$pci,$scs,$nr_band"\n'
+                '            lockpci_lte="AT+GTCELLLOCK=1,0,0,$arfcn,$pci"\n'
+                '        fi\n'
             )
-            new_lock = (
-                '            if [ "$platform" = "unisoc" ]; then\n'
-                '                lockpci_nr="AT+GTCELLLOCK=1,1,0,$arfcn,$pci"\n'
-                '            else\n'
+            new_block = (
+                '        if [ "$platform" = "unisoc" ]; then\n'
+                '            cmd_gtcelllock_set "$at_port" "0" >/dev/null 2>&1\n'
+                '            if [ -z "$pci" ] && [ -n "$arfcn" ]; then\n'
+                '                lockpci_nr="AT+GTCELLLOCK=2,1,1,$arfcn"\n'
+                '                lockpci_lte="AT+GTCELLLOCK=2,0,1,$arfcn"\n'
+                '            elif [ -n "$pci" ] && [ -n "$arfcn" ]; then\n'
+                '                lockpci_nr="AT+GTCELLLOCK=2,1,0,$arfcn,$pci"\n'
+                '                lockpci_lte="AT+GTCELLLOCK=2,0,0,$arfcn,$pci"\n'
+                '            fi\n'
+                '        else\n'
+                '            if [ -z "$pci" ] && [ -n "$arfcn" ]; then\n'
+                '                lockpci_nr="AT+GTCELLLOCK=1,1,1,$arfcn"\n'
+                '                lockpci_lte="AT+GTCELLLOCK=1,0,1,$arfcn"\n'
+                '            elif [ -n "$pci" ] && [ -n "$arfcn" ]; then\n'
                 '                nr_band=$(fibocom_normalize_nr_band "$band")\n'
                 '                [ -z "$scs" ] && scs="1"\n'
                 '                lockpci_nr="AT+GTCELLLOCK=1,1,0,$arfcn,$pci,$scs,$nr_band"\n'
+                '                lockpci_lte="AT+GTCELLLOCK=1,0,0,$arfcn,$pci"\n'
                 '            fi\n'
+                '        fi\n'
             )
-            if old_lock not in ftext:
+            if old_block not in ftext:
                 raise RuntimeError(f"Unexpected lockcell_all format in {fibocom}")
-            ftext = ftext.replace(old_lock, new_lock, 1)
+            ftext = ftext.replace(old_block, new_block, 1)
         fibocom.write_text(ftext, encoding="utf8", newline="\n")
 
     # Auto-select 30KHZ SCS for TDD NR bands (41/77/78/79) on Copy.
