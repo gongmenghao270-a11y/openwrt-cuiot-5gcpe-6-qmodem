@@ -8,17 +8,19 @@
  #include <linux/property.h>
  #include <linux/regmap.h>
  #include <linux/regulator/consumer.h>
-@@ -717,6 +718,9 @@
+@@ -717,6 +718,11 @@
  	if (ret == 0)
  		goto done;
  
-+	if (!awi->reset_gpio)
++	if (!awi->reset_gpio) {
++		dev_err(awi->dev, "Soft reset write failed: %d\n", ret);
 +		return ret;
++	}
 +
  	dev_dbg(awi->dev, "Cannot execute soft reset: trying hard reset\n");
  	ret = gpiod_direction_output(awi->reset_gpio, 0);
  	if (ret)
-@@ -784,7 +788,8 @@
+@@ -784,7 +790,8 @@
  	gc->set_config = gpiochip_generic_config;
  	gc->parent = dev;
  	gc->owner = THIS_MODULE;
@@ -28,7 +30,36 @@
  
  	return 0;
  }
-@@ -963,10 +968,14 @@
+@@ -865,13 +872,15 @@
+ 	/* Reading AW9523_REG_IN_STATE clears interrupt status */
+ 	return aw9523_is_reg_hole(reg) ||
+ 	       reg == AW9523_REG_IN_STATE(0) ||
+-	       reg == AW9523_REG_IN_STATE(AW9523_PINS_PER_PORT);
++	       reg == AW9523_REG_IN_STATE(AW9523_PINS_PER_PORT) ||
++	       reg == AW9523_REG_SOFT_RESET;
+ }
+ 
+ static const struct regmap_config aw9523_regmap = {
+ 	.reg_bits = 8,
+ 	.val_bits = 8,
+ 	.reg_stride = 1,
++	.max_register = AW9523_REG_SOFT_RESET,
+ 
+ 	.precious_reg = aw9523_precious_reg,
+ 	.readable_reg = aw9523_readable_reg,
+@@ -946,7 +955,10 @@
+ 
+ 	/* Everything went fine: activate and reinitialize register cache */
+ 	regcache_cache_bypass(awi->regmap, false);
+-	return regmap_reinit_cache(awi->regmap, &aw9523_regmap);
++	ret = regmap_reinit_cache(awi->regmap, &aw9523_regmap);
++	if (ret)
++		dev_err(awi->dev, "Cache reinit failed: %d\n", ret);
++	return ret;
+ }
+ 
+ static int aw9523_probe(struct i2c_client *client)
+@@ -963,10 +975,14 @@
  	i2c_set_clientdata(client, awi);
  
  	awi->dev = dev;
