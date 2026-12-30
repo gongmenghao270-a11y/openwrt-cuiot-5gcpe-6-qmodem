@@ -412,7 +412,68 @@ def patch_qmodem(src_root):
             htext = htext.replace(anchor_cb, anchor_cb + cb_set_js, 1)
         htm.write_text(htext, encoding="utf8", newline="\n")
 
-    print("[OK] STX1090 QModem AT profile, neighbor cell band/SCS, and port rule")
+    # Fix luci-app-qmodem-sms "Loading..." storage dropdowns by returning sms_capabilities in getSMS().
+    sms_lua = Path(src_root) / "feeds/qmodem/luci/luci-app-qmodem-sms/luasrc/controller/qmodem_sms.lua"
+    if sms_lua.is_file():
+        ltext = sms_lua.read_text(encoding="utf8")
+        if "parse_sms_capabilities" not in ltext:
+            anchor_reply_fn = "local function reply(value)\n\thttp.prepare_content(\"application/json\")\n\thttp.write_json(value)\nend\n"
+            caps_fn = (
+                "\nlocal function parse_sms_capabilities(modem_id)\n"
+                '\tlocal st = backend_call("storage_get", { modem_id = modem_id })\n'
+                '\tif not st or st.status ~= "success" or type(st.response) ~= "string" then\n'
+                "\t\treturn nil\n"
+                "\tend\n"
+                "\tlocal m1, u1, t1, m2, u2, t2, m3, u3, t3 = st.response:match(\n"
+                '\t\t\'%+CPMS:%s*"([^"]+)",(%d+),(%d+),"([^"]+)",(%d+),(%d+),"([^"]+)",(%d+),(%d+)\'\n'
+                "\t)\n"
+                "\tif not m1 then return nil end\n"
+                "\tlocal caps = { mem1 = m1, mem2 = m2, mem3 = m3, ME = {}, SM = {} }\n"
+                "\tlocal function fill(mem, used, total)\n"
+                '\t\tif mem == "MT" then mem = "ME" end\n'
+                "\t\tif caps[mem] then caps[mem].used = used; caps[mem].total = total end\n"
+                "\tend\n"
+                "\tfill(m1, u1, t1); fill(m2, u2, t2); fill(m3, u3, t3)\n"
+                "\treturn caps\n"
+                "end\n"
+            )
+            old_reply_call = "\treply({ msg = received, mode = result.mode, error = result.error })\n"
+            new_reply_call = (
+                "\treply({\n"
+                "\t\tmsg = received,\n"
+                "\t\tmode = result.mode,\n"
+                "\t\terror = result.error,\n"
+                "\t\tsms_capabilities = parse_sms_capabilities(modem_id)\n"
+                "\t})\n"
+            )
+            if anchor_reply_fn not in ltext or old_reply_call not in ltext:
+                raise RuntimeError(f"Unexpected qmodem_sms.lua format in {sms_lua}")
+            ltext = ltext.replace(anchor_reply_fn, anchor_reply_fn + caps_fn, 1)
+            ltext = ltext.replace(old_reply_call, new_reply_call, 1)
+            sms_lua.write_text(ltext, encoding="utf8", newline="\n")
+
+    # Auto-enable IMS (AT+CAVIMS=1) on STX1090 FM650 so 5G SA / 4G SMS-over-IMS works out of the box.
+    qsettings = Path(src_root) / "feeds/qmodem/application/qmodem_settings/files/usr/sbin/qmodem-settings"
+    if qsettings.is_file():
+        qtext = qsettings.read_text(encoding="utf8")
+        if "AT+CAVIMS" not in qtext:
+            anchor_cpms = '\t[ -n "$degraded" ] || send_at "AT+CPMS=\\"$mem1\\",\\"$mem2\\",\\"$mem3\\"" >/dev/null || degraded=sms_storage_failed\n'
+            ims_init = (
+                '\tif [ "$model" = "cuiot-5gmz-6m" ]; then\n'
+                "\t\tsend_at 'AT+CNMI=2,1,0,0,0' >/dev/null 2>&1 || true\n"
+                "\t\tif send_at 'AT+CAVIMS?' 2>/dev/null | grep -q '+CAVIMS: 0'; then\n"
+                "\t\t\tsend_at 'AT+CAVIMS=1' >/dev/null 2>&1 || true\n"
+                "\t\t\tsend_at 'AT+CGSMS=2' >/dev/null 2>&1 || true\n"
+                "\t\t\tsend_at 'AT+CFUN=0' >/dev/null 2>&1 && sleep 2 && send_at 'AT+CFUN=1' >/dev/null 2>&1 || true\n"
+                "\t\tfi\n"
+                "\tfi\n"
+            )
+            if anchor_cpms not in qtext:
+                raise RuntimeError(f"Unexpected CPMS line in {qsettings}")
+            qtext = qtext.replace(anchor_cpms, anchor_cpms + ims_init, 1)
+            qsettings.write_text(qtext, encoding="utf8", newline="\n")
+
+    print("[OK] STX1090 QModem AT profile, neighbor cell band/SCS, SMS/IMS, and port rule")
 
 
 def main() -> None:
