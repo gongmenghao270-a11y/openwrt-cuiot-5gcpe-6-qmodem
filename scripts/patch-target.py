@@ -273,7 +273,19 @@ def patch_qmodem(src_root):
                 "\t\t\t\t}\n"
             )
             htext = htext.replace(anchor_copy, anchor_copy + scs_js, 1)
-            htm.write_text(htext, encoding="utf8", newline="\n")
+        if "setlockcell" not in htext:
+            anchor_cb = "\t\tcb_get(){\n\t\t\tthis.render_neighborcell();\n\t\t\tthis.render_status();\n\t\t}\n"
+            if anchor_cb not in htext:
+                raise RuntimeError(f"Unexpected NeighborCell cb_get format in {htm}")
+            cb_set_js = (
+                "\n\t\tcb_set(data){\n"
+                '\t\t\tvar res = (data && data.result && data.result.setlockcell) ? data.result.setlockcell : JSON.stringify(data || {});\n'
+                "\t\t\talert(res);\n"
+                "\t\t\tthis.get_config();\n"
+                "\t\t}\n"
+            )
+            htext = htext.replace(anchor_cb, anchor_cb + cb_set_js, 1)
+        htm.write_text(htext, encoding="utf8", newline="\n")
 
     print("[OK] STX1090 QModem AT profile, neighbor cell band/SCS, and port rule")
 
