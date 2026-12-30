@@ -376,6 +376,28 @@ def patch_qmodem(src_root):
                 "\t\t\t\t}\n"
             )
             htext = htext.replace(anchor_copy, anchor_copy + scs_js, 1)
+        if "unlock_btn" not in htext:
+            anchor_btn = "\t\t\tthis.setting_table.appendChild(scan_btn);\n\t\t\tthis.setting_table.appendChild(submit_btn);\n"
+            if anchor_btn not in htext:
+                raise RuntimeError(f"Unexpected NeighborCell buttons in {htm}")
+            unlock_js = (
+                '\t\t\tvar unlock_btn = this.createBTN("解锁",() => {\n'
+                '\t\t\t\tthis.pci_input.value = "";\n'
+                '\t\t\t\tthis.arfcn_input.value = "";\n'
+                '\t\t\t\tthis.band_input.value = "";\n'
+                '\t\t\t\tthis.set_config(JSON.stringify({\n'
+                '\t\t\t\t\t"rat": this.rat_input.selectedIndex,\n'
+                '\t\t\t\t\t"pci": "",\n'
+                '\t\t\t\t\t"arfcn": "",\n'
+                '\t\t\t\t\t"band": "",\n'
+                '\t\t\t\t\t"scs": this.scs_input.selectedIndex\n'
+                "\t\t\t\t}));\n"
+                "\t\t\t});\n"
+                "\t\t\tthis.setting_table.appendChild(scan_btn);\n"
+                "\t\t\tthis.setting_table.appendChild(submit_btn);\n"
+                "\t\t\tthis.setting_table.appendChild(unlock_btn);\n"
+            )
+            htext = htext.replace(anchor_btn, unlock_js, 1)
         if "setlockcell" not in htext:
             anchor_cb = "\t\tcb_get(){\n\t\t\tthis.render_neighborcell();\n\t\t\tthis.render_status();\n\t\t}\n"
             if anchor_cb not in htext:
