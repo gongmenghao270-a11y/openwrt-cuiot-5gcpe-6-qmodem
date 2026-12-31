@@ -218,6 +218,14 @@ def install_board_files(repo_root, src_root):
         shutil.copyfile(Path(repo_root) / "files" / mt76_patch, dest)
         print(f"[OK] Installed {mt76_patch}")
 
+    slot_pkg_src = Path(repo_root) / "files/package/utils/stx1090-slot"
+    slot_pkg_dst = Path(src_root) / "package/utils/stx1090-slot"
+    if slot_pkg_dst.exists():
+        shutil.rmtree(slot_pkg_dst)
+    slot_pkg_dst.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(slot_pkg_src, slot_pkg_dst)
+    print("[OK] Installed package/utils/stx1090-slot")
+
 
 def patch_qmodem(src_root):
     # The carrier module reports its OEM name rather than FM650-CN.

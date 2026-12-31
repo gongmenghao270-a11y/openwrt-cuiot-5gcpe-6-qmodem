@@ -1,0 +1,14 @@
+{
+	"admin/system/stx1090-slot": {
+		"title": "双系统切换",
+		"order": 85,
+		"action": {
+			"type": "view",
+			"path": "system/stx1090-slot"
+		},
+		"depends": {
+			"acl": [ "luci-app-stx1090-slot" ],
+			"fs": { "/usr/sbin/stx1090-slot": "executable" }
+		}
+	}
+}

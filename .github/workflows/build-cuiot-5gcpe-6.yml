@@ -72,7 +72,7 @@ jobs:
           git rev-parse HEAD
           ./scripts/feeds list -s
           python3 ../scripts/check-production.py config .config
-          grep -E "cuiot_5gcpe-6|qmodem|passwall|watchcat|autoreboot|wol|ttyd" .config || true
+          grep -E "cuiot_5gcpe-6|qmodem|passwall|argon|stx1090-slot|wol|ttyd" .config || true
 
       - name: Download packages
         working-directory: immortalwrt

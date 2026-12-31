@@ -7,6 +7,7 @@ from pathlib import Path
 
 PACKAGES = {
     "luci-app-qmodem", "luci-app-qmodem-sms", "qmodem", "luci-app-passwall",
+    "luci-theme-argon", "luci-app-argon-config", "luci-theme-bootstrap", "stx1090-slot",
     "kmod-usb-net-cdc-ncm", "kmod-usb-serial-option", "kmod-mt7603", "kmod-mt7615e",
     "kmod-mt7663-firmware-ap", "dropbear", "ubi-utils",
 }

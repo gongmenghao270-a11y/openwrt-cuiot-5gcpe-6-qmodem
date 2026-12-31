@@ -46,4 +46,11 @@ uci -q set dhcp.lan.dhcpv6='relay'
 uci -q set dhcp.lan.ndp='relay'
 uci -q commit dhcp
 
+# Default LuCI theme to Argon on first boot while keeping Bootstrap selectable.
+if [ -d /www/luci-static/argon ]; then
+    uci -q set luci.themes.Argon='/luci-static/argon'
+    uci -q set luci.main.mediaurlbase='/luci-static/argon'
+    uci -q commit luci
+fi
+
 exit 0

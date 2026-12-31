@@ -1,0 +1,25 @@
+{
+	"luci-app-stx1090-slot": {
+		"description": "Grant access to STX1090 dual-slot boot management",
+		"read": {
+			"file": {
+				"/usr/sbin/stx1090-slot status": [ "exec" ]
+			},
+			"ubus": {
+				"file": [ "exec" ]
+			}
+		},
+		"write": {
+			"file": {
+				"/usr/sbin/stx1090-slot commit-a": [ "exec" ],
+				"/usr/sbin/stx1090-slot guard-a": [ "exec" ],
+				"/usr/sbin/stx1090-slot switch-b": [ "exec" ],
+				"/sbin/reboot": [ "exec" ]
+			},
+			"ubus": {
+				"file": [ "exec" ],
+				"system": [ "reboot" ]
+			}
+		}
+	}
+}
