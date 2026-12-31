@@ -330,6 +330,12 @@ def patch_qmodem(src_root):
                 raise RuntimeError(f"Unexpected lockcell_status check in {fibocom}")
             ftext = ftext.replace(old_status, new_status, 1)
         if "AT+GTCELLLOCK=2,1,0,$arfcn,$pci" not in ftext:
+            old_unlock = '        res1=$(cmd_gtcelllock_set "$at_port" "0")\n'
+            new_unlock = '        res1=$(options="-t 10" cmd_gtcelllock_set "$at_port" "0")\n'
+            if old_unlock not in ftext:
+                raise RuntimeError(f"Unexpected unlock line in {fibocom}")
+            ftext = ftext.replace(old_unlock, new_unlock, 1)
+
             old_block = (
                 '        if [ -z "$pci" ] && [ -n "$arfcn" ]; then\n'
                 '            lockpci_nr="AT+GTCELLLOCK=1,1,1,$arfcn"\n'
@@ -344,14 +350,14 @@ def patch_qmodem(src_root):
             )
             new_block = (
                 '        if [ "$platform" = "unisoc" ]; then\n'
-                '            cmd_gtcelllock_set "$at_port" "0" >/dev/null 2>&1\n'
+                '            options="-t 10" cmd_gtcelllock_set "$at_port" "0" >/dev/null 2>&1\n'
                 '            if [ -z "$pci" ] && [ -n "$arfcn" ]; then\n'
                 '                lockpci_nr="AT+GTCELLLOCK=2,1,1,$arfcn"\n'
                 '                lockpci_lte="AT+GTCELLLOCK=2,0,1,$arfcn"\n'
                 '            elif [ -n "$pci" ] && [ -n "$arfcn" ]; then\n'
                 '                lockpci_nr="AT+GTCELLLOCK=2,1,0,$arfcn,$pci"\n'
-                '                lockpci_lte="AT+GTCELLLOCK=2,0,0,$arfcn,$pci"\n'
-                '            fi\n'
+                '                lockpci_lte="AT+GTCELLLOCK=2,0,0,$arfcn,$pci" \n'.rstrip(" ")
+                + '            fi\n'
                 '        else\n'
                 '            if [ -z "$pci" ] && [ -n "$arfcn" ]; then\n'
                 '                lockpci_nr="AT+GTCELLLOCK=1,1,1,$arfcn"\n'
@@ -364,9 +370,17 @@ def patch_qmodem(src_root):
                 '            fi\n'
                 '        fi\n'
             )
-            if old_block not in ftext:
+            old_exec = '        res=$(cmd_gtcelllock_set "$at_port" "${lockcell_boot_cmd#AT+GTCELLLOCK=}")\n'
+            new_exec = (
+                '        res=$(options="-t 10" cmd_gtcelllock_set "$at_port" "${lockcell_boot_cmd#AT+GTCELLLOCK=}")\n'
+                '        if [ -z "$res" ] && [ "$platform" = "unisoc" ]; then\n'
+                '            res=$(cmd_gtcelllock_query "$at_port")\n'
+                '        fi\n'
+            )
+            if old_block not in ftext or old_exec not in ftext:
                 raise RuntimeError(f"Unexpected lockcell_all format in {fibocom}")
             ftext = ftext.replace(old_block, new_block, 1)
+            ftext = ftext.replace(old_exec, new_exec, 1)
         fibocom.write_text(ftext, encoding="utf8", newline="\n")
 
     # Auto-select 30KHZ SCS for TDD NR bands (41/77/78/79) on Copy.
@@ -412,8 +426,19 @@ def patch_qmodem(src_root):
                 raise RuntimeError(f"Unexpected NeighborCell cb_get format in {htm}")
             cb_set_js = (
                 "\n\t\tcb_set(data){\n"
-                '\t\t\tvar res = (data && data.result && data.result.setlockcell) ? data.result.setlockcell : JSON.stringify(data || {});\n'
-                "\t\t\talert(res);\n"
+                "\t\t\tvar r = (data && data.result) ? data.result : null;\n"
+                '\t\t\tvar raw = (r && typeof r.setlockcell === "string") ? r.setlockcell.trim() : "";\n'
+                "\t\t\tvar msg;\n"
+                '\t\t\tif (raw.indexOf("ERROR") !== -1) {\n'
+                '\t\t\t\tmsg = "操作失败：\\n" + raw;\n'
+                "\t\t\t} else if (r && !r.arfcn && !r.pci) {\n"
+                '\t\t\t\tmsg = "已解除基站/频点锁定（模组正在自动重搜最优小区）。" + (raw ? "\\n\\n" + raw : "");\n'
+                "\t\t\t} else if (r && r.arfcn) {\n"
+                '\t\t\t\tmsg = "锁基站指令已生效（ARFCN=" + r.arfcn + (r.pci ? ", PCI=" + r.pci : "") + "，模组正在驻留重拨）。" + (raw ? "\\n\\n" + raw : "");\n'
+                "\t\t\t} else {\n"
+                "\t\t\t\tmsg = raw || JSON.stringify(data || {});\n"
+                "\t\t\t}\n"
+                "\t\t\talert(msg);\n"
                 "\t\t\tthis.get_config();\n"
                 "\t\t}\n"
             )
